@@ -17,7 +17,7 @@ import { evaluateExit, pnlPercent, valueInSol } from "../exit-rules.js";
 import { SpotState } from "../spot-state.js";
 import { markToMarket, getUsdPrices } from "../standalone/prices.js";
 import { recordTrade, getPerformanceSummary, getPerformanceHistory, isMintOnCooldown } from "../performance.js";
-import { computeBuyAmount } from "../config.js";
+import { computeBuyAmount, hasSolBalanceForEntry, solToLamports } from "../config.js";
 import { rejectPool, volumeToTvl, volumeSurge, tvlDrained } from "../standalone/pool-rules.js";
 
 const options = {
@@ -283,10 +283,16 @@ console.log("\n[8] exit rules");
   const big = markToMarket({ entry_tokens_raw: "900000000000000000000", decimals: 9, entry_sol: 1 }, 1, 100);
   check("markToMarket handles balances above 2^53 raw units", big && Number.isFinite(big.valueSol));
 
+  check("default entry threshold is 0.01 SOL including reserve", hasSolBalanceForEntry(0.01, config.management.minSolToOpen, config.management.gasReserve));
+  check("SOL sizing uses integer lamports", solToLamports(0.01) === 10_000_000);
+  check("default buy floor supports 0.001 SOL", config.management.deployAmountSol === 0.001 && computeBuyAmount(0.01) === 0.001);
   const prev = { ...config.management };
   config.management.deployAmountSol = 0.5; config.management.gasReserve = 0.2; config.management.positionSizePct = 0.35;
   check("buy size uses the floor on small wallets", computeBuyAmount(0.8) === 0.5);
   check("buy size scales with the wallet", computeBuyAmount(4) === 1.33);
+  config.management.deployAmountSol = 0.001; config.management.gasReserve = 0.009; config.management.positionSizePct = 0.35;
+  check("0.01 SOL balance can size a 0.001 SOL position", computeBuyAmount(0.01) === 0.001);
+  check("position sizing retains sub-cent SOL precision", computeBuyAmount(0.02) === 0.00385);
   Object.assign(config.management, prev);
 }
 

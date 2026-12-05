@@ -1,6 +1,8 @@
-import "./envcrypt.js";
+import { loadEnv } from "./envcrypt.js";
 import { pathToFileURL } from "node:url";
 import path from "node:path";
+
+loadEnv();
 
 // The standalone wallet-triggered bot is the app — there is no mode toggle.
 // Entries come only from smart-wallet convergence; the LLM/server-driven

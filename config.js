@@ -91,9 +91,9 @@ export const config = {
 
   // ─── Trade management (buy size + exits) ─
   management: {
-    deployAmountSol:   u.deployAmountSol   ?? 0.5,   // minimum / floor buy size in SOL
-    minSolToOpen:      u.minSolToOpen      ?? 0.55,
-    gasReserve:        u.gasReserve        ?? 0.2,
+    deployAmountSol:   u.deployAmountSol   ?? 0.001, // minimum / floor buy size in SOL
+    minSolToOpen:      u.minSolToOpen      ?? 0.001,
+    gasReserve:        u.gasReserve        ?? 0.009,
     positionSizePct:   u.positionSizePct   ?? 0.35,
     // Percent PnL is mark-to-market versus the SOL actually spent on the buy.
     stopLossPct:       orNull(u.stopLossPct, -30),   // null = no stop loss
@@ -152,5 +152,17 @@ export function computeBuyAmount(walletSol) {
   const deployable = Math.max(0, walletSol - reserve);
   const dynamic    = deployable * pct;
   const result     = Math.min(ceil, Math.max(floor, dynamic));
-  return parseFloat(result.toFixed(2));
+  return solToLamports(result) / 1_000_000_000;
+}
+
+export function solToLamports(sol) {
+  return Number.isFinite(sol) ? Math.round(sol * 1_000_000_000) : NaN;
+}
+
+export function hasSolBalanceForEntry(walletSol, buyFloorSol, gasReserveSol) {
+  const balanceLamports = solToLamports(walletSol);
+  const requiredLamports = solToLamports(buyFloorSol) + solToLamports(gasReserveSol);
+  return Number.isSafeInteger(balanceLamports) &&
+    Number.isSafeInteger(requiredLamports) &&
+    balanceLamports >= requiredLamports;
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { REPO_ROOT } from '../repo-root.js';
+import { envryptDecrypt, envryptEncrypt } from '../envcrypt.js';
 
 function sourceFiles(dir = REPO_ROOT) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -72,6 +73,35 @@ test('Jupiter defaults: no embedded API key and no default referral fee', async 
   const { config } = await import('../config.js');
   assert.equal(config.jupiter.referralFeeBps, 0);
   assert.equal(config.jupiter.referralAccount, '');
+});
+
+test('Envrypt uses authenticated AES encryption and rejects tampering', () => {
+  const key = 'a sufficiently long test key';
+  const first = envryptEncrypt('secret-value', key);
+  const second = envryptEncrypt('secret-value', key);
+  assert.ok(first.startsWith('v2:'));
+  assert.notEqual(first, second, 'each encryption uses a fresh salt and nonce');
+  assert.equal(envryptDecrypt(first, key), 'secret-value');
+
+  const bytes = Buffer.from(first.slice(3), 'base64');
+  bytes[bytes.length - 1] ^= 1;
+  assert.throws(() => envryptDecrypt(`v2:${bytes.toString('base64')}`, key));
+  assert.throws(() => envryptEncrypt('secret-value', 'short'));
+
+  const legacyKey = 'legacy-key';
+  const legacyValue = Buffer.from(
+    Array.from('legacy-value', (char, index) =>
+      String.fromCharCode(char.charCodeAt(0) ^ legacyKey.charCodeAt(index % legacyKey.length))
+    ).join(''),
+    'ascii',
+  ).toString('base64');
+  assert.equal(envryptDecrypt(legacyValue, legacyKey), 'legacy-value');
+});
+
+test('Telegram admin does not accept or send wallet signing keys', () => {
+  const admin = fs.readFileSync(path.join(REPO_ROOT, 'standalone/telegram-admin.js'), 'utf8');
+  assert.doesNotMatch(admin, /callback_data:\s*"k:(?:imp|exp)/);
+  assert.doesNotMatch(admin, /pkimport|parseSecretKey/);
 });
 
 test('no LLM or retired agent integrations', async () => {

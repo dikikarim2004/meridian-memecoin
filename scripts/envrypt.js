@@ -23,6 +23,9 @@ try {
       usage();
       process.exit(1);
     }
+    if (!second.startsWith("v2:")) {
+      console.error("Warning: this is a legacy XOR value. Re-encrypt it with the current AES-256-GCM format.");
+    }
     console.log(envryptDecrypt(second, first));
   } else {
     usage();

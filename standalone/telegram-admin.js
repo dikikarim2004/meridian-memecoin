@@ -7,8 +7,6 @@
 // Authorization is enforced by startAdminPolling (TELEGRAM_ALLOWED_USER_IDS).
 
 import fs from "node:fs";
-import { Keypair } from "@solana/web3.js";
-import bs58 from "bs58";
 import { config } from "../config.js";
 import { log } from "../logger.js";
 import { repoPath } from "../repo-root.js";
@@ -75,8 +73,8 @@ const SECTIONS = [
     id: "risk", title: "📏 Risk & sizing", desc: "Portfolio limits and buy size",
     settings: [
       { k: "maxPositions", path: ["risk", "maxPositions"], type: "int", min: 1, max: 50 },
-      { k: "deployAmountSol", path: ["management", "deployAmountSol"], type: "float", min: 0.01, max: 10_000, unit: "SOL", label: "buy floor" },
-      { k: "maxDeployAmount", path: ["risk", "maxDeployAmount"], type: "float", min: 0.01, max: 10_000, unit: "SOL", label: "max per buy" },
+      { k: "deployAmountSol", path: ["management", "deployAmountSol"], type: "float", min: 0.001, max: 10_000, unit: "SOL", label: "buy floor" },
+      { k: "maxDeployAmount", path: ["risk", "maxDeployAmount"], type: "float", min: 0.001, max: 10_000, unit: "SOL", label: "max per buy" },
       { k: "positionSizePct", path: ["management", "positionSizePct"], type: "float", min: 0.01, max: 1, unit: "fraction" },
       { k: "gasReserve", path: ["management", "gasReserve"], type: "float", min: 0, max: 10, unit: "SOL" },
       { k: "minSolToOpen", path: ["management", "minSolToOpen"], type: "float", min: 0, max: 100, unit: "SOL" },
@@ -295,16 +293,10 @@ async function viewSection(sectionId, note = "") {
     );
   }
   if (sectionId === "key") {
-    let deposit = config.standalone.walletAddress || null;
-    let keyState = "not set";
-    if (process.env.WALLET_PRIVATE_KEY) {
-      try {
-        deposit = parseSecretKey(process.env.WALLET_PRIVATE_KEY).publicKey.toString();
-        keyState = "configured ✓";
-      } catch { keyState = "configured but unreadable ⚠️"; }
-    }
+    const deposit = config.standalone.walletAddress || null;
+    const keyState = process.env.WALLET_PRIVATE_KEY ? "configured server-side" : "not set";
     let balanceLine = "";
-    if (deposit) {
+    if (deposit || process.env.WALLET_PRIVATE_KEY) {
       try {
         const { getWalletBalances } = await import("../tools/wallet.js");
         const b = await getWalletBalances({ nativeOnly: true });
@@ -314,8 +306,7 @@ async function viewSection(sectionId, note = "") {
     return void await render(
       `🔑 <b>Bot wallet</b>\n\n📥 <b>Deposit address:</b>\n<code>${deposit ?? "—"}</code>${balanceLine}\n\nSigning key: ${keyState}\nRead-only override: <code>${config.standalone.walletAddress || "not set"}</code>${note ? `\n\n${note}` : ""}`,
       [
-        [{ text: "📥 Import private key", callback_data: "k:imp" }],
-        [{ text: "📤 Export private key", callback_data: "k:exp" }, { text: "📍 Set read-only address", callback_data: "k:addr" }],
+        [{ text: "📍 Set read-only address", callback_data: "k:addr" }],
         [{ text: "← Back", callback_data: "s:root" }],
       ],
     );
@@ -352,18 +343,6 @@ async function statusText() {
     lines.push(`Open positions: ${open.length}${open.length ? ` (${open.map(p => p.symbol ?? p.mint.slice(0, 6)).join(", ")})` : ""}`);
   } catch { lines.push("Open positions: unavailable"); }
   return lines.join("\n");
-}
-
-function parseSecretKey(raw) {
-  const text = String(raw).trim();
-  if (text.startsWith("[")) {
-    const bytes = JSON.parse(text);
-    if (!Array.isArray(bytes) || bytes.length !== 64 || bytes.some(n => !Number.isInteger(n) || n < 0 || n > 255)) throw new Error("bad array");
-    return Keypair.fromSecretKey(Uint8Array.from(bytes));
-  }
-  const bytes = bs58.decode(text);
-  if (bytes.length !== 64) throw new Error("bad length");
-  return Keypair.fromSecretKey(bytes);
 }
 
 function requestRestart() {
@@ -417,24 +396,6 @@ async function handleCallback(cb) {
       return void await render(`Remove <b>${w.name}</b>\n<code>${w.address}</code>?`, [
         [{ text: "🗑 Confirm remove", callback_data: `w:rm2:${data.slice(5)}` }, { text: "✖️ Cancel", callback_data: "s:wallets" }],
       ]);
-    }
-    if (data === "k:imp") {
-      pending = { kind: "pkimport" };
-      return void await render("🔑 Send the private key — base58 secret <b>or</b> JSON byte array.\n\n⚠️ The message will stay in this chat until you delete it.", cancelKB());
-    }
-    if (data === "k:exp") {
-      return void await render("⚠️ <b>Export sends the private key into this chat.</b>\nTelegram history is kept server-side. Anyone with access to this account gets the key.\n\nExport anyway?", [
-        [{ text: "👁 Show key", callback_data: "k:exp2" }, { text: "✖️ Cancel", callback_data: "s:key" }],
-      ]);
-    }
-    if (data === "k:exp2") {
-      const raw = process.env.WALLET_PRIVATE_KEY;
-      if (!raw) { await sendMessage("No WALLET_PRIVATE_KEY configured."); return void await viewSection("key"); }
-      let kp;
-      try { kp = parseSecretKey(raw); } catch { await sendMessage("⚠️ Stored key is unreadable."); return void await viewSection("key"); }
-      // The key itself goes out as its own message so it is easy to find and delete.
-      await sendMessage(`🔑 <code>${bs58.encode(kp.secretKey)}</code>\n\n⚠️ Delete this message from the chat history now.`);
-      return void await viewSection("key", "Key shown above — delete that message now.");
     }
     if (data === "k:addr") {
       pending = { kind: "walletaddr" };
@@ -491,12 +452,6 @@ async function handleText(text) {
         const name = text.trim().slice(0, 40) || "wallet";
         const res = addSmartWallet({ address: p.address, name });
         return void await viewSection("wallets", res.success ? `✅ Added <b>${name}</b>\n<code>${p.address}</code>` : `⚠️ ${res.error}`);
-      }
-      if (p.kind === "pkimport") {
-        const kp = parseSecretKey(text);
-        writeEnvValue("WALLET_PRIVATE_KEY", bs58.encode(kp.secretKey));
-        process.env.WALLET_PRIVATE_KEY = bs58.encode(kp.secretKey); // live immediately; .env survives restarts
-        return void await viewSection("key", `✅ Key imported — wallet <code>${kp.publicKey.toString()}</code>\nSigning is active now (survives restarts).`);
       }
       if (p.kind === "walletaddr") {
         if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text.trim())) return void await render("⚠️ Not a valid address — send again, or tap Cancel:", cancelKB());

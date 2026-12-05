@@ -47,6 +47,17 @@ Catatan: angka di PDF (58 detik, ambang 3x, 80%/15 menit, dst.) berasal dari sum
 
 Default di atas adalah pilihan konversi ini, bukan data dari kode asli — sesuaikan.
 
+## Ukuran posisi dan saldo SOL
+
+Default sizing mengizinkan pembukaan posisi mulai dari **0,001 SOL** dengan saldo
+minimum **0,01 SOL**: `deployAmountSol: 0.001`, `minSolToOpen: 0.001`, dan
+`gasReserve: 0.009`. Ini adalah batas konfigurasi, bukan jaminan bahwa biaya jaringan,
+priority fee, atau quote swap pada saat transaksi akan muat dalam reserve. Nilai
+`positionSizePct` dapat menghasilkan ukuran posisi lebih besar dari floor; ukuran akhir
+tetap dibatasi oleh `maxDeployAmount`.
+`minSmartWalletDepositSol` adalah filter deposit wallet pemicu dan terpisah dari saldo
+wallet bot.
+
 ## Batasan penting (jujur)
 
 - **Tidak ada filter yang bisa menjamin harga akan naik.** "Harga murah" tidak bisa ditentukan dari data yang terverifikasi di kode; bot hanya membeli token yang lolos filter keamanan/kualitas dan harganya tidak lari sejak screening.
@@ -64,12 +75,17 @@ Default di atas adalah pilihan konversi ini, bukan data dari kode asli — sesua
 - Diperbaiki: `finishSignal` dipanggil tanpa argumen `options` sehingga melempar error (terbukti saat dijalankan).
 - Baru: bila `walletAddress` ≠ wallet dari private key, bot menolak jalan.
 - Telegram cukup `TELEGRAM_BOT_TOKEN` + `TELEGRAM_ALLOWED_USER_IDS`; `TELEGRAM_CHAT_ID` opsional (bila kosong dipakai ID user pertama di allowlist). Kirim `/start` ke bot sekali agar bot boleh mengirim pesan.
-- Admin Telegram masih bisa **mengekspor private key** ke chat; aktifkan hanya dengan `TELEGRAM_ALLOWED_USER_IDS` milik Anda, atau jangan set token Telegram.
+- Kunci penandatangan harus diberikan melalui environment server, tidak melalui Telegram. Admin Telegram hanya dapat melihat status konfigurasi dan mengatur alamat read-only; fitur impor/ekspor private key lewat chat tidak tersedia.
+- Enkripsi `.env` memakai AES-256-GCM dengan salt dan nonce acak. Kunci enkripsi harus disimpan terpisah dari file `.env` (misalnya sebagai secret environment pada server); menyimpan `.envrypt` di samping `.env` tidak melindungi keduanya bila host atau folder itu terekspos.
+- Kunci Envrypt minimal 16 karakter.
+- Nilai terenkripsi versi lama memakai XOR berulang dan tidak lagi diterima saat startup. Dekripsi nilai lama secara eksplisit, lalu enkripsi ulang sebelum menjalankan versi ini.
 
 ## Setup
 
+Use Node.js 22 or newer and install the exact dependency tree from the committed lockfile:
+
 ```sh
-npm install
+npm ci
 npm run setup
 node cli.js wallets add --wallet ADDRESS --name NAMA   # minimal 2
 cp .env.example .env   # isi JUPITER_API_KEY, WALLET_PRIVATE_KEY
@@ -78,6 +94,9 @@ npm start              # shadow mode default: tidak mengirim transaksi
 ```
 
 Mulai dari shadow mode. Untuk live: `shadowMode: false` dan hapus `DRY_RUN=true`, lalu restart. Mulai dengan nominal kecil.
+Sebelum mengaktifkan live di production, jalankan `npm ci`, `npm test`, dan
+`npm audit --omit=dev`; tinjau semua advisory yang masih tersisa dan uji endpoint
+RPC/Jupiter/Meteora yang akan digunakan. Tes lokal tidak mengirim transaksi live.
 
 ## CLI
 
