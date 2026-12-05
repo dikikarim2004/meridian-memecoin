@@ -5,7 +5,7 @@
 // by the wallet lock (sell > other writes > buy) in standalone/transactions.js.
 
 import fs from "node:fs";
-import { config, computeBuyAmount } from "../config.js";
+import { config, computeBuyAmount, hasSolBalanceForEntry } from "../config.js";
 import { log } from "../logger.js";
 import { repoPath } from "../repo-root.js";
 import { sendMessage as tgSend, isEnabled as tgEnabled } from "../telegram.js";
@@ -123,7 +123,7 @@ async function attemptEntry(signal) {
 
   const balances = await getWalletBalances({ force: true, nativeOnly: true });
   if (balances.error || !Number.isFinite(balances.sol)) return "balance read unavailable";
-  if (balances.sol < config.management.minSolToOpen + config.management.gasReserve) {
+  if (!hasSolBalanceForEntry(balances.sol, config.management.minSolToOpen, config.management.gasReserve)) {
     done(signal, "insufficient spendable SOL");
     return null;
   }
@@ -205,7 +205,7 @@ async function finalRecheck(signal, screened) {
   }
   const balances = await getWalletBalances({ force: true, nativeOnly: true });
   if (balances.error || !Number.isFinite(balances.sol)) return "balance read unavailable";
-  if (balances.sol < config.management.minSolToOpen + config.management.gasReserve) return "insufficient spendable SOL";
+  if (!hasSolBalanceForEntry(balances.sol, config.management.minSolToOpen, config.management.gasReserve)) return "insufficient spendable SOL";
   return null;
 }
 

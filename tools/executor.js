@@ -2,7 +2,7 @@ import { buyToken, sellPosition } from "./spot.js";
 import { getWalletBalances, swapToken } from "./wallet.js";
 import { withWalletLock } from "../standalone/transactions.js";
 import { invalidateBalances } from "../standalone/balances.js";
-import { config } from "../config.js";
+import { config, hasSolBalanceForEntry } from "../config.js";
 import { spotState } from "../spot-state.js";
 import { log, logAction } from "../logger.js";
 import { notifyBuy, notifySell, notifySwap } from "../telegram.js";
@@ -81,7 +81,7 @@ async function runSafetyChecks(name, args) {
 
   const amount = Number(args.amount_sol);
   if (!Number.isFinite(amount) || amount <= 0) return { pass: false, reason: "Must provide a positive SOL amount (amount_sol)." };
-  const minBuy = Math.max(0.01, config.management.deployAmountSol);
+  const minBuy = Math.max(0.001, config.management.deployAmountSol);
   if (amount < minBuy) return { pass: false, reason: `Amount ${amount} SOL is below the minimum buy amount (${minBuy} SOL).` };
   if (amount > config.risk.maxDeployAmount) return { pass: false, reason: `SOL amount ${amount} exceeds the maximum per buy (${config.risk.maxDeployAmount}).` };
 
@@ -92,8 +92,8 @@ async function runSafetyChecks(name, args) {
   if (process.env.DRY_RUN !== "true") {
     const balance = await getWalletBalances({ force: true, nativeOnly: true });
     if (balance.error || !Number.isFinite(balance.sol)) return { pass: false, reason: "Balance read unavailable" };
-    const minRequired = amount + config.management.gasReserve;
-    if (balance.sol < minRequired) {
+    if (!hasSolBalanceForEntry(balance.sol, amount, config.management.gasReserve)) {
+      const minRequired = amount + config.management.gasReserve;
       return { pass: false, reason: `Insufficient SOL: have ${balance.sol} SOL, need ${minRequired} SOL (${amount} buy + ${config.management.gasReserve} gas reserve).` };
     }
   }

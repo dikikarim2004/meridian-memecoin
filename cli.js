@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import './envcrypt.js';
+import { loadEnv } from './envcrypt.js';
 import { parseArgs } from 'node:util';
+
+loadEnv();
 
 const HELP = `Meridian — standalone wallet-triggered memecoin spot trader (Solana)
 
